@@ -1,0 +1,26 @@
+# Four CPU workers on a private Docker network, each with its own shaped NIC.
+#   NET_DELAY_MS=25 NET_RATE_MBIT=100 TRAIN_ARGS="--method diloco --out runs/test" \
+#     docker compose up --abort-on-container-exit
+x-worker: &worker
+  build: .
+  image: comm-aware:cpu
+  cap_add: [NET_ADMIN]
+  volumes: [".:/work"]
+  shm_size: 1g
+  cpus: ${CPUS_PER_WORKER:-1}
+  command: ["bash", "scripts/entry.sh"]
+
+x-env: &env
+  WORLD_SIZE: "4"
+  MASTER_ADDR: worker0
+  NET_IFACE: eth0
+  NET_DELAY_MS: ${NET_DELAY_MS:-0}
+  NET_RATE_MBIT: ${NET_RATE_MBIT:-0}
+  TRAIN_ARGS: ${TRAIN_ARGS:-}
+  OMP_NUM_THREADS: ${CPUS_PER_WORKER:-1}
+
+services:
+  worker0: { <<: *worker, environment: { <<: *env, NODE_RANK: "0" } }
+  worker1: { <<: *worker, environment: { <<: *env, NODE_RANK: "1" } }
+  worker2: { <<: *worker, environment: { <<: *env, NODE_RANK: "2" } }
+  worker3: { <<: *worker, environment: { <<: *env, NODE_RANK: "3" } }

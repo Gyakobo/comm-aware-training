@@ -1,0 +1,82 @@
+# comm-aware-training
+
+When does cutting communication (gradient compression, infrequent sync) actually reach a target loss faster than synchronous data-parallel training on real cloud networks? And does a simple compute + communication cost model predict the crossover?
+
+Methods (`--method`), all with the same model, data, AdamW inner optimizer and token budget:
+
+| method   | what crosses the network                                   |
+|----------|------------------------------------------------------------|
+| `ddp`    | full gradient all-reduce, every step (baseline)            |
+| `topk`   | top-k gradient entries + indices, every step, error feedback |
+| `diloco` | parameter change all-reduce every `H` steps, outer Nesterov SGD |
+
+Models: `s10` (~9.9M params) and `s50` (~51M), nanoGPT-style, GPT-2 tokenizer, TinyStories.
+
+## Setup (Mac)
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python data/prepare.py --max_docs 50000     # dev subset; drop the flag for the full set
+```
+
+## 1. Quick check, no shaping (native, 4 processes)
+
+```bash
+OMP_NUM_THREADS=1 torchrun --standalone --nproc_per_node=4 train.py \
+  --method diloco --data synthetic --max_steps 60 --batch_size 4 --block_size 64 \
+  --eval_interval 20 --H 10 --out runs/smoke_diloco
+```
+
+## 2. Shaped network (Docker, 4 containers, `tc netem`)
+
+Needs Docker Desktop. Each container is one worker with its own shaped NIC.
+
+```bash
+docker compose build
+NET_DELAY_MS=25 NET_RATE_MBIT=100 \
+TRAIN_ARGS="--method ddp --data data/tinystories --max_steps 300 --out runs/ddp_100mbit_50rtt" \
+  docker compose up --abort-on-container-exit
+docker compose down
+```
+
+- `NET_DELAY_MS` is applied on each sender, so round-trip time is 2x the value.
+- `NET_RATE_MBIT` caps each worker's egress.
+- `CPUS_PER_WORKER` (default 1) sets each container's CPU limit. Keep the total within Docker Desktop's allocation, or compute contention will distort timings.
+- `--iface eth0` is passed automatically, so summaries include real NIC tx/rx byte counts next to the estimate.
+
+## Outputs
+
+Each run writes `runs/<name>/`:
+- `config.json`
+- `metrics.jsonl`: step, train_time, compute_time, compress_time, comm_time, bytes_sent_est, train/val loss
+- `summary_rank{r}.json`: per-worker totals, NIC bytes, `target_reached`, `param_checksum` (should match across ranks)
+
+Times exclude evaluation. `compress_time` is top-k selection and scatter cost, separate from network time.
+
+```bash
+python analysis/summarize.py runs/*
+```
+
+Use `--target_loss X` to stop each run as soon as val loss reaches X (time-to-target).
+
+## Tests
+
+```bash
+bash tests/test_cpu.sh    # every method, 4 workers; checks loss drops and ranks stay in sync
+```
+
+## Cloud (driven from the Mac over ssh)
+
+List the 4 VMs in `hosts.txt` (format in `hosts.example.txt`, master first). Each node needs the repo, a venv and `data/tinystories/`. `train.py` switches to NCCL automatically when CUDA is present.
+
+```bash
+python cluster.py measure --label cross-region         # iperf3 + ping -> netconds/cross-region.json
+python cluster.py netem --rate 100mbit --delay 25ms    # optional extra shaping on every node
+python cluster.py sweep --condition cross-region -- --data data/tinystories --max_steps 3000
+python cluster.py fetch                                # pull runs/ and netconds/ back
+python analysis/summarize.py runs/*
+python analysis/cost_model.py runs/*                   # predicted vs measured step time
+```
+
+`sweep` runs every method x model x seed and skips runs that already finished, so it can be restarted.

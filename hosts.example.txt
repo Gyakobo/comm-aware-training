@@ -1,0 +1,5 @@
+# ssh target          private ip   interface   (node 0 = master, first line)
+ubuntu@3.91.10.2      10.0.1.11    ens5
+ubuntu@3.91.10.3      10.0.1.12    ens5
+ubuntu@3.91.10.4      10.0.1.13    ens5
+ubuntu@3.91.10.5      10.0.1.14    ens5

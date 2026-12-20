@@ -1,0 +1,5 @@
+runs/
+data/tinystories/
+*.bin
+__pycache__/
+.venv/
