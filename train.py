@@ -1,8 +1,15 @@
 """Distributed training with three communication strategies, instrumented for time and bytes.
 
-  ddp    : all-reduce the full gradient every step (baseline)
-  topk   : send only the top-k gradient entries each step, with error feedback
-  diloco : AdamW locally for H steps, then all-reduce the parameter change (outer Nesterov SGD)
+  ddp          : all-reduce the full gradient after backward (no overlap; clean comm timing)
+  ddp_overlap  : PyTorch DistributedDataParallel, bucketed all-reduce overlapped with backward
+                 (the real-world baseline)
+  powersgd     : DDP with PyTorch's PowerSGD hook (low-rank gradient compression, error feedback)
+  topk         : send only the top-k gradient entries each step, with error feedback
+  diloco       : AdamW locally for H steps, then all-reduce the parameter change (outer Nesterov SGD)
+
+For ddp_overlap and powersgd, communication runs inside backward, so it cannot be timed
+separately: comm_time is null and compute_time is the whole step. Use time-to-target and
+NIC byte counters for those.
 
 Launch with torchrun (one process per worker). Every method uses the same model, data,
 inner optimizer and token budget, so differences come from communication alone.
@@ -22,7 +29,7 @@ from model import GPT, GPTConfig, PRESETS
 
 def get_args():
     p = argparse.ArgumentParser()
-    p.add_argument("--method", choices=["ddp", "topk", "diloco"], default="ddp")
+    p.add_argument("--method", choices=["ddp", "ddp_overlap", "powersgd", "topk", "diloco"], default="ddp")
     p.add_argument("--model", choices=list(PRESETS), default="s10")
     p.add_argument("--data", default="data/tinystories", help="dir with train.bin/val.bin, or 'synthetic'")
     p.add_argument("--batch_size", type=int, default=16, help="per worker")
@@ -33,6 +40,9 @@ def get_args():
     p.add_argument("--weight_decay", type=float, default=0.1)
     p.add_argument("--grad_clip", type=float, default=1.0)
     p.add_argument("--topk_ratio", type=float, default=0.01)
+    p.add_argument("--powersgd_rank", type=int, default=4)
+    p.add_argument("--powersgd_start", type=int, default=None,
+                   help="step to switch from plain all-reduce to PowerSGD (default: --warmup)")
     p.add_argument("--H", type=int, default=50, help="DiLoCo inner steps per sync")
     p.add_argument("--outer_lr", type=float, default=0.7)
     p.add_argument("--outer_momentum", type=float, default=0.9)
@@ -164,6 +174,20 @@ class DiLoCo:
             p.copy_(g)
 
 
+def powersgd_bytes_per_step(params, rank, world):
+    """Ring-estimate of bytes sent per step once PowerSGD is on. Mirrors the hook's rule:
+    a gradient is compressed (sent as P and Q) only if that is at least 2x smaller; others go uncompressed."""
+    floats = 0
+    for p in params:
+        if p.dim() >= 2:
+            n, m = p.shape[0], p.numel() // p.shape[0]
+            r = min(rank, n, m)
+            floats += (n + m) * r if n * m >= 2 * (n + m) * r else n * m
+        else:
+            floats += p.numel()
+    return int(2 * (world - 1) / world * floats * 4)
+
+
 # ---------------------------------------------------------------- main
 def lr_at(step, a):
     if step < a.warmup:
@@ -182,8 +206,10 @@ def evaluate(model, val, iters):
 
 def main():
     a = get_args()
-    if a.method == "diloco" and a.eval_interval % a.H:
-        raise SystemExit("--eval_interval must be a multiple of --H for diloco (eval only at sync points)")
+    if a.method == "diloco" and (a.eval_interval % a.H or a.max_steps % a.H):
+        raise SystemExit("for diloco, --eval_interval and --max_steps must be multiples of --H "
+                         "(evaluate and finish only at sync points)")
+    overlap = a.method in ("ddp_overlap", "powersgd")
 
     use_cuda = a.device == "cuda" or (a.device == "auto" and torch.cuda.is_available())
     dist.init_process_group(backend="nccl" if use_cuda else "gloo")
@@ -201,6 +227,25 @@ def main():
     opt = torch.optim.AdamW(model.optim_groups(a.weight_decay), lr=a.lr, betas=(0.9, 0.95), fused=use_cuda)
     for p in params:
         p.grad = torch.zeros_like(p)
+
+    fwd = model
+    full_ar_bytes = int(2 * (world - 1) / world * n_params * 4)
+    psgd_bytes = None
+    if overlap:
+        from torch.nn.parallel import DistributedDataParallel as DDP
+        # gloo can interleave PowerSGD's per-bucket collectives differently across ranks; one bucket
+        # avoids that on CPU. GPU runs (NCCL) keep the default buckets and full overlap.
+        one_bucket = a.method == "powersgd" and not use_cuda
+        fwd = DDP(model, device_ids=[local_rank] if use_cuda else None,
+                  bucket_cap_mb=10_000 if one_bucket else 25)
+        if a.method == "powersgd":
+            from torch.distributed.algorithms.ddp_comm_hooks import powerSGD_hook as psgd
+            start = a.powersgd_start if a.powersgd_start is not None else max(2, a.warmup)
+            a.powersgd_start = start
+            state = psgd.PowerSGDState(process_group=None, matrix_approximation_rank=a.powersgd_rank,
+                                       start_powerSGD_iter=start)
+            fwd.register_comm_hook(state, psgd.powerSGD_hook)
+            psgd_bytes = powersgd_bytes_per_step(params, a.powersgd_rank, world)
 
     train = Batches(a.data, "train", a.block_size, a.batch_size, a.seed * 1000 + rank, device)
     val = Batches(a.data, "val", a.block_size, a.batch_size, 999_999, device)  # identical on all ranks
@@ -229,14 +274,17 @@ def main():
             torch.cuda.synchronize()
         t0 = time.perf_counter()
         x, y = train.get()
-        _, loss = model(x, y)
+        _, loss = fwd(x, y)
         opt.zero_grad(set_to_none=False)
         loss.backward()
         if use_cuda:
             torch.cuda.synchronize()
         compute_time += time.perf_counter() - t0
 
-        if a.method == "ddp":
+        if overlap:  # gradients were averaged inside backward
+            comm.bytes_est += psgd_bytes if (psgd_bytes and step >= a.powersgd_start) else full_ar_bytes
+            comm.calls += 1
+        elif a.method == "ddp":
             flat = flat_grads(params)
             comm.allreduce_mean(flat)
             unflatten_into_grads(flat, params)
@@ -261,7 +309,7 @@ def main():
         rec = None
         if rank == 0 and (step + 1) % a.log_interval == 0:
             rec = {"step": step + 1, "train_time": train_time, "compute_time": compute_time,
-                   "compress_time": compress_time, "comm_time": comm.time, "bytes_sent_est": comm.bytes_est, "train_loss": loss.item()}
+                   "compress_time": compress_time, "comm_time": None if overlap else comm.time, "bytes_sent_est": comm.bytes_est, "train_loss": loss.item()}
 
         if (step + 1) % a.eval_interval == 0 or step + 1 == a.max_steps:
             t0 = time.perf_counter()
@@ -272,11 +320,11 @@ def main():
             eval_time += time.perf_counter() - t0
             if rank == 0:
                 rec = rec or {"step": step + 1, "train_time": train_time, "compute_time": compute_time,
-                              "compress_time": compress_time, "comm_time": comm.time, "bytes_sent_est": comm.bytes_est,
+                              "compress_time": compress_time, "comm_time": None if overlap else comm.time, "bytes_sent_est": comm.bytes_est,
                               "train_loss": loss.item()}
                 rec["val_loss"] = vl
                 print(f"step {step+1:5d} | val {vl:.4f} | train_time {train_time:7.1f}s "
-                      f"| comm {comm.time:6.1f}s | sent {comm.bytes_est/1e9:.3f} GB", flush=True)
+                      + ("| comm  (overlapped) " if overlap else f"| comm {comm.time:6.1f}s ") + f"| sent {comm.bytes_est/1e9:.3f} GB", flush=True)
             if stop.item():
                 reached = {"step": step + 1, "train_time": train_time, "val_loss": vl}
                 if rec:
@@ -290,7 +338,7 @@ def main():
         "rank": rank, "method": a.method, "steps": step + 1,
         "train_time": time.perf_counter() - t_start - eval_time,
         "compute_time": compute_time, "compress_time": compress_time,
-        "comm_time": comm.time, "comm_calls": comm.calls,
+        "comm_time": None if overlap else comm.time, "comm_calls": comm.calls,
         "bytes_sent_est": comm.bytes_est,
         "nic_tx_bytes": (nic1[0] - nic0[0]) if nic0 and nic1 else None,
         "nic_rx_bytes": (nic1[1] - nic0[1]) if nic0 and nic1 else None,

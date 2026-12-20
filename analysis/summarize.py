@@ -20,7 +20,7 @@ for d in sys.argv[1:] or sorted(glob.glob("runs/*")):
         "method": s["method"],
         "steps": s["steps"],
         "time_s": round(s["train_time"], 1),
-        "comm_%": round(100 * s["comm_time"] / max(s["train_time"], 1e-9), 1),
+        "comm_%": round(100 * s["comm_time"] / max(s["train_time"], 1e-9), 1) if s["comm_time"] is not None else "ovl",
         "GB_sent": round(s["bytes_sent_est"] / 1e9, 3),
         "nic_tx_GB": round(s["nic_tx_bytes"] / 1e9, 3) if s["nic_tx_bytes"] else "",
         "final_val": round(evals[-1]["val_loss"], 4) if evals else "",

@@ -145,7 +145,7 @@ def main():
     sub.add_parser("run")
     s = sub.add_parser("sweep"); s.add_argument("--condition", required=True)
     s.add_argument("--sizes", nargs="+", default=["s10", "s50"])
-    s.add_argument("--methods", nargs="+", default=["ddp", "topk", "diloco"])
+    s.add_argument("--methods", nargs="+", default=["ddp", "ddp_overlap", "powersgd", "diloco"])
     s.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     s.add_argument("--extra", nargs=argparse.REMAINDER, default=[], help="extra train.py args, must come last")
     sub.add_parser("fetch")

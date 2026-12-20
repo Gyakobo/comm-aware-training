@@ -6,9 +6,13 @@ Methods (`--method`), all with the same model, data, AdamW inner optimizer and t
 
 | method   | what crosses the network                                   |
 |----------|------------------------------------------------------------|
-| `ddp`    | full gradient all-reduce, every step (baseline)            |
-| `topk`   | top-k gradient entries + indices, every step, error feedback |
-| `diloco` | parameter change all-reduce every `H` steps, outer Nesterov SGD |
+| `ddp`         | full gradient all-reduce after backward, every step (no overlap; clean comm timing for the cost model) |
+| `ddp_overlap` | PyTorch DDP: bucketed all-reduce overlapped with backward (the real-world baseline) |
+| `powersgd`    | PyTorch DDP + PowerSGD hook: rank-`r` gradient compression with error feedback, on after warmup |
+| `topk`        | top-k gradient entries + indices, every step, error feedback (ablation; not in the default sweep) |
+| `diloco`      | parameter change all-reduce every `H` steps, outer Nesterov SGD |
+
+`ddp_overlap` and `powersgd` communicate inside backward, so their `comm_time` is null; compare them on time-to-target and NIC bytes. `ddp` and `diloco` keep compute and network time separate, which is what the cost model is checked against.
 
 Models: `s10` (~9.9M params) and `s50` (~51M), nanoGPT-style, GPT-2 tokenizer, TinyStories.
 
@@ -79,4 +83,4 @@ python analysis/summarize.py runs/*
 python analysis/cost_model.py runs/*                   # predicted vs measured step time
 ```
 
-`sweep` runs every method x model x seed and skips runs that already finished, so it can be restarted.
+`sweep` runs every method x model x seed (default methods: ddp, ddp_overlap, powersgd, diloco) and skips runs that already finished, so it can be restarted.

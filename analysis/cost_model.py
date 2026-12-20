@@ -7,6 +7,8 @@ Per training step (t_c = measured compute, t_z = measured top-k selection/scatte
     ddp     t_c + T_ar                          (no overlap: train.py all-reduces after backward)
     topk    t_c + t_z + 2*T_ag(k*4 bytes)       (values and indices gathered separately)
     diloco  t_c + T_ar / H
+ddp_overlap and powersgd overlap communication with backward, so they have no separate
+compute time to predict from; they are left out here and compared on time-to-target instead.
 Gaps between measured and predicted (TCP on long links, jitter, stragglers) are a result, not noise.
 
     python cluster.py measure --label cross-region      # writes netconds/cross-region.json
@@ -57,6 +59,8 @@ def main():
             cfg = json.load(open(os.path.join(d, "config.json")))
             s = json.load(open(os.path.join(d, "summary_rank0.json")))
         except OSError:
+            continue
+        if cfg["method"] in ("ddp_overlap", "powersgd"):
             continue
         if cfg["condition"] not in nets:
             print(f"no netconds/{cfg['condition']}.json; skipping {d}")
