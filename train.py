@@ -41,6 +41,9 @@ def get_args():
     p.add_argument("--grad_clip", type=float, default=1.0)
     p.add_argument("--topk_ratio", type=float, default=0.01)
     p.add_argument("--powersgd_rank", type=int, default=4)
+    p.add_argument("--powersgd_no_warm_start", action="store_true")
+    p.add_argument("--powersgd_no_error_feedback", action="store_true")
+    p.add_argument("--save_model", action="store_true", help="rank 0 saves final weights to model.pt")
     p.add_argument("--powersgd_start", type=int, default=None,
                    help="step to switch from plain all-reduce to PowerSGD (default: --warmup)")
     p.add_argument("--H", type=int, default=50, help="DiLoCo inner steps per sync")
@@ -243,8 +246,23 @@ def main():
             start = a.powersgd_start if a.powersgd_start is not None else max(2, a.warmup)
             a.powersgd_start = start
             state = psgd.PowerSGDState(process_group=None, matrix_approximation_rank=a.powersgd_rank,
-                                       start_powerSGD_iter=start)
-            fwd.register_comm_hook(state, psgd.powerSGD_hook)
+                                       start_powerSGD_iter=start,
+                                       warm_start=not a.powersgd_no_warm_start,
+                                       use_error_feedback=not a.powersgd_no_error_feedback)
+            names_by_id = {id(p): n for n, p in model.named_parameters()}
+            buckets_seen = {}
+
+            def recording_hook(st, bucket):
+                # Record which parameters share each bucket at the first compressed step (DDP rebuilds
+                # its buckets after step 1); sim.py uses it to reproduce PowerSGD's Q seeding exactly.
+                if rank == 0 and st.iter == st.start_powerSGD_iter and bucket.index() not in buckets_seen:
+                    buckets_seen[bucket.index()] = [names_by_id[id(p)] for p in bucket.parameters()]
+                    if bucket.is_last():
+                        with open(os.path.join(a.out, "bucket_order.json"), "w") as f:
+                            json.dump([buckets_seen[i] for i in sorted(buckets_seen)], f)
+                return psgd.powerSGD_hook(st, bucket)
+
+            fwd.register_comm_hook(state, recording_hook)
             psgd_bytes = powersgd_bytes_per_step(params, a.powersgd_rank, world)
 
     train = Batches(a.data, "train", a.block_size, a.batch_size, a.seed * 1000 + rank, device)
@@ -349,6 +367,8 @@ def main():
     }
     with open(os.path.join(a.out, f"summary_rank{rank}.json"), "w") as f:
         json.dump(summary, f, indent=2)
+    if a.save_model and rank == 0:
+        torch.save({n: p.detach().cpu() for n, p in model.named_parameters()}, os.path.join(a.out, "model.pt"))
     if log:
         log.close()
     dist.destroy_process_group()
