@@ -3,3 +3,4 @@ data/tinystories/
 *.bin
 __pycache__/
 .venv/
+*:Zone.Identifier
