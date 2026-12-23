@@ -7,6 +7,12 @@
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
 \newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+% IEEEtran puts an em-dash after "Abstract" and "Index Terms"; use a colon instead.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\abstract}{---}{:\ }{}{}\patchcmd{\abstract}{---}{:\ }{}{}\patchcmd{\abstract}{---}{:\ }{}{}\patchcmd{\abstract}{---}{:\ }{}{}
+\patchcmd{\IEEEkeywords}{---}{:\ }{}{}\patchcmd{\IEEEkeywords}{---}{:\ }{}{}\patchcmd{\IEEEkeywords}{---}{:\ }{}{}\patchcmd{\IEEEkeywords}{---}{:\ }{}{}
+\makeatother
 
 \begin{document}
 
