@@ -1,0 +1,8 @@
+{
+  "final_val_loss": 3.228914442062378,
+  "payload_bytes": 10326016000,
+  "compute_time": 278.25218488315295,
+  "reduce_time": 69.28455189947272,
+  "steps": 6000,
+  "param_checksum": 809626.5743118023
+}
