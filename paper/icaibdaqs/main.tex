@@ -179,7 +179,7 @@ The study uses one small model, one dataset, independent and identically distrib
 Paired with AdamW on a small language model, PowerSGD reduced the data each worker sends by 14--42$\times$ over a run, at a cost of 0.05 to 0.53 nats of final validation loss depending on rank. Error feedback was essential, warm start helped, and retuning the learning rate did not remove the gap. For the same data sent, every rank reached a far lower loss than uncompressed training. The exact single-GPU simulator used here makes such studies possible on consumer hardware, and is released with all logs.
 
 \section*{Data and Code Availability}
-Code, run logs, figures and the simulator's equivalence test are available at \url{https://github.com/Gyakobo/comm-aware-training} \todo{Zenodo DOI of the tagged release}.
+Code, run logs, figures and the simulator's equivalence test are available at \url{https://github.com/Gyakobo/comm-aware-training}; the exact version used here (release v1.0-icaibdaqs) is archived on Zenodo at \url{https://doi.org/10.5281/zenodo.25639433}.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
