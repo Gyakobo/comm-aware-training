@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: "If you use this code or data, please cite it as below."
+title: "comm-aware-training: code, logs and figures for PowerSGD with AdamW at Small Scale"
+authors:
+  - family-names: Gyakobo
+    given-names: Andrew
+    orcid: "https://orcid.org/0009-0006-6820-0713"
+repository-code: "https://github.com/Gyakobo/comm-aware-training"
+license: MIT
+keywords:
+  - distributed training
+  - gradient compression
+  - PowerSGD
+  - AdamW

@@ -1,0 +1,11 @@
+{
+  "title": "comm-aware-training: code, logs and figures for \"PowerSGD with AdamW at Small Scale: Rank, Warm Start, and Error Feedback in Communication-Compressed Language Model Training\"",
+  "description": "Code, run logs and figures for a controlled small-scale study of PowerSGD gradient compression with the AdamW optimizer: a 9.9M-parameter GPT-style model trained on TinyStories by four data-parallel workers, simulated exactly on one GPU. Includes the single-GPU K-worker simulator, its equivalence test against PyTorch DistributedDataParallel with the PowerSGD hook, the experiment scripts, all run logs and summaries, the manuscript source, and the script that reproduces every number and figure in the paper.",
+  "upload_type": "software",
+  "creators": [
+    {"name": "Gyakobo, Andrew", "orcid": "0009-0006-6820-0713"}
+  ],
+  "license": "MIT",
+  "keywords": ["distributed training", "gradient compression", "PowerSGD", "AdamW", "communication efficiency", "language models", "TinyStories"],
+  "access_right": "open"
+}

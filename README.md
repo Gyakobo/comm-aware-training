@@ -1,5 +1,24 @@
 # comm-aware-training
 
+## Paper: PowerSGD with AdamW at small scale
+
+*PowerSGD with AdamW at Small Scale: Rank, Warm Start, and Error Feedback in Communication-Compressed Language Model Training* (A. Gyakobo, submitted to ICAIBDAQS 2027). Manuscript: `paper/icaibdaqs/`. Run logs, summaries and figures: `results/icaibdaqs/`.
+
+Everything runs on one GPU: `sim.py` simulates 4 data-parallel workers exactly, and `tests/test_sim_equiv.sh` checks it against real 4-process PyTorch DDP with the PowerSGD hook (final weights agree to within 1e-5).
+
+```bash
+pip install -r requirements.txt
+python data/prepare.py                                   # TinyStories, GPT-2 tokenizer
+bash tests/test_sim_equiv.sh                             # simulator vs real DDP (CPU, a few minutes)
+STEPS=6000 bash scripts/run_icaibdaqs.sh lr              # learning-rate sweep (DDP)
+STEPS=6000 LR=4e-3 bash scripts/run_icaibdaqs.sh main    # 7 setups x 3 seeds
+python3 analysis/paper_icaibdaqs.py runs/icaibdaqs paper/icaibdaqs/figures   # every number and figure in the paper
+```
+
+On an RTX 3070 Ti each 6,000-step run takes about 22 minutes.
+
+## Communication-aware training under network constraints (work in progress)
+
 When does cutting communication (gradient compression, infrequent sync) actually reach a target loss faster than synchronous data-parallel training on real cloud networks? And does a simple compute + communication cost model predict the crossover?
 
 Methods (`--method`), all with the same model, data, AdamW inner optimizer and token budget:
