@@ -1,0 +1,8 @@
+targets: tight 1.9077, loose 1.9877 (DDP final 1.8877)
+{'setup': 'DDP', 'seeds': 3, 'final_val_mean': 1.8877, 'final_val_sd': 0.0094, 'compression_x': 1.0, 'GB_per_worker': 238.487, 'reduce_over_compute_%': 1.8, 'steps_to_tight': '5000/5100/5300', 'steps_to_loose': '3900/4100/4200'}
+{'setup': 'PowerSGD r1', 'seeds': 3, 'final_val_mean': 2.4157, 'final_val_sd': 0.0141, 'compression_x': 141.2, 'GB_per_worker': 5.636, 'reduce_over_compute_%': 22.9, 'steps_to_tight': '-/-/-', 'steps_to_loose': '-/-/-'}
+{'setup': 'PowerSGD r2', 'seeds': 3, 'final_val_mean': 2.1897, 'final_val_sd': 0.0106, 'compression_x': 72.7, 'GB_per_worker': 7.199, 'reduce_over_compute_%': 26.9, 'steps_to_tight': '-/-/-', 'steps_to_loose': '-/-/-'}
+{'setup': 'PowerSGD r4', 'seeds': 3, 'final_val_mean': 2.0316, 'final_val_sd': 0.0119, 'compression_x': 36.9, 'GB_per_worker': 10.326, 'reduce_over_compute_%': 30.0, 'steps_to_tight': '-/-/-', 'steps_to_loose': '-/-/-'}
+{'setup': 'PowerSGD r8', 'seeds': 3, 'final_val_mean': 1.9417, 'final_val_sd': 0.0099, 'compression_x': 18.6, 'GB_per_worker': 16.579, 'reduce_over_compute_%': 30.8, 'steps_to_tight': '-/-/-', 'steps_to_loose': '4600/5000/5000'}
+{'setup': 'r4, no warm start', 'seeds': 3, 'final_val_mean': 2.1326, 'final_val_sd': 0.0167, 'compression_x': 36.9, 'GB_per_worker': 10.326, 'reduce_over_compute_%': 32.2, 'steps_to_tight': '-/-/-', 'steps_to_loose': '-/-/-'}
+{'setup': 'r4, no error feedback', 'seeds': 3, 'final_val_mean': 3.2249, 'final_val_sd': 0.0037, 'compression_x': 36.9, 'GB_per_worker': 10.326, 'reduce_over_compute_%': 25.4, 'steps_to_tight': '-/-/-', 'steps_to_loose': '-/-/-'}
